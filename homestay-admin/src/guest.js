@@ -49,6 +49,7 @@ const wx = {
       const r = await fetch(o.url.replace("http://localhost:5173", ""), {
         method: o.method,
         body: JSON.stringify(o.data),
+        headers: o.header,
       });
       o.success({ data: await r.json(), statusCode: r.status });
     } catch {
@@ -292,4 +293,3 @@ createApp({
     ];
   },
 }).mount("#guest");
-

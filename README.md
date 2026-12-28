@@ -1,58 +1,68 @@
 # homestay
 
-栖遇民宿前端
+栖遇民宿预订系统包含微信原生小程序、Vue 3 管理后台、浏览器住客预览和 Spring Boot 后端。管理端和住客端均通过 HTTP 访问同一 MySQL 数据库。项目对应方案第 6、7、13 章，支付和退款只做模拟。
 
-项目按实施方案第 6、7、13 章搭建，包含微信原生小程序、管理后台和一个复用小程序模板的浏览器预览。当前为本地演示版本，使用示例数据。
+## 本机入口
 
-## 运行
+| 入口 | 用途 |
+| --- | --- |
+| [后台](http://localhost:5173/) | 管理员与房东，切换角色需重新认证 |
+| [住客预览](http://localhost:5173/guest.html) | 使用微信模板和页面逻辑，浏览器中模拟微信登录 |
+| [健康检查](http://127.0.0.1:18080/api/health) | database 为 1 表示数据库可访问 |
+| [Swagger UI](http://127.0.0.1:18080/swagger-ui/index.html) | 查看接口，通用操作的字段见下文 |
+| [后台截图](docs/admin.png) · [住客截图](docs/guest.png) | 界面参考 |
 
-在项目根目录的 PowerShell 中执行以下命令。建议使用 Node.js 22.12 及以上版本，本机已安装依赖，可直接跳过 npm ci。
+本机使用独立 MySQL 8.4 实例，监听 127.0.0.1 的 3308 端口，Java 17 服务使用 18080，Vite 使用 5173。开发时 /api 和 /uploads 转发至 Java 服务。旧 .demo.json 保留在本机，未迁移到数据库。
+
+### 本机重启
+
+在本项目根目录分别打开三个 PowerShell 终端，依次运行。已经运行的服务可以跳过。第一条命令使用本机为兼容中文路径建立的目录联接，实际数据库文件位于 .local 下。
+
+```powershell
+$base = "$env:LOCALAPPDATA\QiyuMysqlLocal"
+& "$base/bin/mysqld.exe" --no-defaults "--basedir=$base" "--datadir=$base/data" --port=3308 --bind-address=127.0.0.1 --mysqlx=0 --console
+```
+
+```powershell
+.\run-api.ps1
+```
 
 ```powershell
 Set-Location homestay-admin
-npm.cmd ci
 npm.cmd run dev
 ```
 
-- [管理员与房东后台](http://localhost:5173/)首次打开进入管理员概览。点击右上角头像切换房东，退出后可查看登录页。
-- [住客端预览](http://localhost:5173/guest.html)复用 WXML 和页面脚本。建议用单独的浏览器标签页打开。
-- [后台截图](./docs/admin.png)和[住客端截图](./docs/guest.png)可离线查看。
-- 使用微信开发者工具导入 `homestay-miniprogram`，选择测试号或自己的 AppID。在本地调试时关闭合法域名校验。默认请求 `http://localhost:5173/demo`，开发服务器需在同一台电脑运行。未能连接时，小程序首次加载可进入独立离线演示，离线数据不会自动合并到后台。
-- 真机无法通过 localhost 访问电脑。真机联调需在 `app.js` 配置设备可访问的服务地址，配置微信 AppID、位置接口权限、隐私声明与域名。浏览器预览使用 Leaflet 和 OpenStreetMap 在线底图，导航打开高德地图。小程序使用微信原生地图。
+本机的 .local/runtime.env 存放随机数据库凭据和 JWT 密钥。请保留整个 .local 目录并自行备份，切勿上传或共享。run-api.ps1 只加载应用配置，不会将 MySQL 管理员密码传给 Java 进程。
 
-## 演示账号
+### 新环境
 
-| 身份 | 账号 | 演示密码 |
-|---|---|---|
-| 管理员 | admin | 123456 |
-| 房东林远 | landlord | 123456 |
-| 住客小满 | 13800000000 | 123456 |
+1. 安装 JDK 17、Maven 3.9、MySQL 8 和 Node.js 22.12 以上版本。创建 utf8mb4 编码的空库 homestay 及其专用应用账号，授权范围限定为该库。首次启动会执行 [schema.sql](homestay-server/src/main/resources/schema.sql)。
+2. 配置 DB_URL、DB_USER、DB_PASSWORD、JWT_SECRET 和 PORT。JWT_SECRET 使用至少 32 字节随机值。数据库示例地址为 `jdbc:mysql://127.0.0.1:3308/homestay?serverTimezone=Asia/Shanghai&characterEncoding=UTF-8`。默认监听回环地址，前端代理预期 PORT=18080。
+3. 本地演示可设置 DEMO_MODE=true，空库首次启动时导入示例数据。默认关闭演示，此时空库首次启动需设置至少 12 位的 ADMIN_PASSWORD，系统创建 admin 账号。关闭演示模式不会自动移除旧库的体验账号，正式环境请使用新库。
+4. 在 homestay-server 目录执行 `mvn clean package` 和 `java -jar target/homestay-1.0.jar`。在 homestay-admin 目录执行 `npm ci`、`npm run dev`。生产构建使用 `npm run build`，静态服务需代理 /api 与 /uploads。
+5. 微信开发者工具导入 homestay-miniprogram。模拟器可在开发设置中关闭域名校验并使用 localhost。真机需要将 app.js 的 server 设为可访问的 HTTPS 地址，配置 AppID、合法域名、隐私声明和定位权限。仅在后端配置 WX_APP_ID 与 WX_APP_SECRET 后，原生端才会走 wx.login 和服务端 code2Session。未配置时，演示模式显式使用体验账号。浏览器预览不能代替微信真机测试。
 
-住客端也可以进入“我的 → 登录 / 注册 → 体验账号登录”。短信验证码在弹窗中显示。注册凭据仅在当前模拟环境本地可用，请使用虚构数据。
+## 演示流程
 
-## 复现主要流程
+演示库账号为 admin（管理员）、landlord（房东林远）、13800000000（住客小满），密码均为 123456。演示库仅用于本地测试，请使用虚构信息。
 
-1. 房东在“我的房源”新增民宿并配置房型、库存和价格。管理员在“房源审核”填写意见并通过，房东再上架。部分示例民宿属于另一位房东，林远不会看到这些订单。
-2. 住客登录后领取新客券，选择“洱海畔 · 听风别墅”，查房预订，选日期和人数，核对逐晚金额、优惠券和积分，提交订单并模拟支付。
-3. 房东在“订单管理”确认和完成，住客返回订单详情发布评价，在积分中心查看流水。后台约每 5 秒检查变化，也可以点击刷新。小程序列表支持下拉刷新。
-4. 退款请用另一笔待确认或已确认的订单。住客申请后由房东或管理员审核，成功后释放库存、返还积分和优惠券。退款记录与模拟支付流水分开显示。
-5. 从房源或订单详情咨询房东，或在“在线客服”联系平台。管理端在“客服工作台”分配、回复和关闭会话。
-6. 在渠道管理中模拟同步，输入外部订单号模拟导入，重复导入同一渠道的同一订单号会被拦截。
+1. 房东新增民宿和房型，选择入住区间设置库存、停售或日历价。管理员填写审核意见通过后，房东上架。新房东可在后台登录页提交申请，管理员在用户管理启用账号。
+2. 住客登录并领取优惠券，选择林远名下的“洱海畔 · 听风别墅”，核对逐晚房价和积分抵扣。下单锁定库存，立即模拟支付。新订单未支付 15 分钟后由定时任务取消。
+3. 房东确认、完成订单。住客在订单详情评价并查看积分流水。另一笔已支付订单可测试申请和审核退款。
+4. 在房源、订单或平台客服入口咨询，管理端分配、回复或关闭会话。渠道管理可模拟同步并导入外部订单，重复订单号不会重复导入。
 
-## 代码与验证
+## 后端设计与接口
 
-- `homestay-miniprogram/app.json` 注册 21 个页面。各页 WXML 位于 pages，公共交互和报价逻辑位于 page.js，演示数据、库存和订单状态位于 model.js。
-- `homestay-admin/src` 包含 Vue 3、Element Plus、Pinia、Vue Router、Axios 和 ECharts 实现。store.js 控制角色菜单和数据加载，Manage.vue 与 schema.js 实现管理表格和表单，Calendar.vue 处理库存及调价，Dashboard.vue 汇总经营数据。
-- `homestay-admin/mini-plugin.js` 与 `src/guest.js` 提供浏览器预览。修改小程序源文件后重启 Vite，使预览重新编译。预览无法完全模拟微信的定位、授权和真机渲染。
-- 在 homestay-admin 执行 `npm.cmd test` 编译 WXML、WXSS 并检查页面数据、报价、库存、支付和退款。`npm.cmd run build` 构建两个浏览器入口，`npm.cmd run preview` 启动本地构建预览。已安装 Edge 时可在开发服务器运行期间执行 `node check.mjs` 遍历后台菜单。
-- 示例照片来自 Unsplash，图片地址见根目录 photo-sources.py，已保存到项目内。图标使用 Lucide。修改图片或图标后执行 `npm.cmd run icons` 更新后台资源副本。
+- [服务源码](homestay-server/src/main/java/cn/qiyu) 使用 Spring Boot 3、Spring JDBC、BCrypt、JWT 和 MySQL。每类业务对象有独立的 hs_ 表，按实体 ID 保存单条 JSON 记录，凭据分表。当前采用数据库版本行锁串行化写事务，适合毕业设计数据量。高并发部署前应细化锁粒度，并将聚合读取改成按业务分页的索引查询。
+- /api/auth/login 接收 username 或 phone 和 password。/api/auth/register 注册住客，指定 role 为 LANDLORD 则提交房东申请。/api/auth/wechat 接收 code。登录后请求头使用 `Authorization: Bearer <token>`，令牌有效期 24 小时。管理员禁用账号会使旧令牌失效。
+- GET /api/state 按访问角色返回页面所需数据。GET /api/version 用于检查变化。服务端只接受业务命令，不接受客户端覆盖整库。列表支持 page、size 等参数。
+- 房型报价 GET /api/room-types/{id}/quote 接收 start、end、guests、claim 和 use。POST /api/orders 额外传 rid、contact、phone、requestId，可用 expected 核对报价。服务端按入住日含、离店日不含重新计算价格和库存。支付、退款、评价、领取优惠券和积分调整均经过事务校验。
+- 管理端使用 /api/admin 或 /api/landlord 前缀。POST /{资源} 新增，PUT /{资源}/{id} 编辑，POST /{资源}/{id}/action 接收 action 和 reason，动作名称与管理端按钮一致。图片通过 multipart 文件字段 file 上传至 /api/files/images，解码后重新编码为 PNG，保存在服务工作目录 public/uploads 下。
+- 短信验证码在演示模式下模拟发送并弹窗显示，短信、站内消息和渠道同步有独立记录。未接入商业短信、分销或真实支付服务。部署前请配置 HTTPS，保护密钥和上传目录，关闭演示模式并单独接入短信供应商。
+- 示例照片来自 Unsplash，地址见 photo-sources.py。图标使用 Lucide。
 
-## 后端联调范围
+## 验证
 
-Vite 的 /demo 中间件用 .demo.json 保存整份数据，以版本号检测冲突。备份后移走此文件可重新生成初始演示数据。离线演示使用微信本地存储。演示服务没有生产级鉴权，请仅在本机使用，不要部署到公网或录入真实个人信息。
-
-后续需将 store.js 和小程序 app.js 中的数据读写替换为 Spring Boot 分业务接口。登录、权限隔离、统计、上传、库存事务、订单超时、报价和支付幂等校验均应由服务端负责。当前短信、渠道、支付和退款均为模拟，未连接外部商业服务。真实支付不在本方案范围内。
-
-### 微信一键登录
-
-登录页默认提供明确标注的演示按钮，使用小满账号，不读取微信身份。浏览器只支持演示。原生端联调时需使用已配置的 AppID 和 HTTPS 合法域名，将 app.js 的 wechatLoginUrl 指向自有登录接口。前端通过 wx.login 取得临时 code 并 POST JSON `{ "code": "..." }`，服务端完成 code2Session 和账号映射，返回 `{ "data": { "userId": 1, "token": "..." } }`。服务端应保管 AppSecret 和 session_key。当前要求返回的用户 ID 在住客数据中存在且启用。令牌随登录保存，退出时清除。正式启用前还需要同步替换演示数据服务、实现后续请求的鉴权和过期处理，并关闭体验账号入口。
+- 后端执行 `mvn test`，默认使用独立 H2 内存库。指定 TEST_DB_URL、TEST_DB_USER、TEST_DB_PASSWORD 可使用空的 MySQL 测试库。测试会写入数据，请勿指向日常业务库。
+- [集成测试](homestay-server/src/test/java/cn/qiyu/FlowTest.java) 覆盖身份隔离、验证码、客服、房源审核上架、并发预订、价格防篡改、重复支付、退款释放库存、积分、评价和渠道导入。
+- 前端执行 `npm test` 检查 21 个页面及本地报价逻辑。开发服务启动后，安装有 Edge 的环境可执行 `node check.mjs` 检查菜单和预订确认页。修改原生页面后需重启 Vite 更新预览。

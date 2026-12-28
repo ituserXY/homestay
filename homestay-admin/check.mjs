@@ -1,19 +1,45 @@
 import { chromium } from "playwright";
-const b = await chromium.launch({ channel: "msedge" }),
-  p = await b.newPage({ viewport: { width: 1440, height: 960 } });
-p.on("pageerror", (e) => console.error(e.message));
-await p.goto("http://localhost:5173");
-await p.waitForTimeout(3200);
-console.log((await p.locator("body").innerText()).slice(0, 320));
-await p.screenshot({ path: "view.png" });
-for (let role of ["admin", "landlord"]) {
-  await p.evaluate((role) => (localStorage.role = role), role);
-  await p.reload();
-  await p.waitForTimeout(900);
-  for (let a of await p.locator("nav a").all()) {
-    await a.click();
-    await p.waitForTimeout(150);
-    console.log(p.url(), await p.locator("main h1").allTextContents());
+import assert from "node:assert/strict";
+const b = await chromium.launch({ channel: "msedge" });
+const p = await b.newPage();
+p.setDefaultTimeout(7000);
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message));
+p.on("response", (r) => {
+  if (r.status() >= 400) errors.push(r.url() + ":" + r.status());
+});
+try {
+  for (const username of ["admin", "landlord"]) {
+    await p.goto("http://localhost:5173/#/login");
+    await p.locator('input[placeholder="账号"]').fill(username);
+    await p.locator('input[placeholder="密码"]').fill("123456");
+    await p.locator('button[type="submit"]').click();
+    await p.waitForSelector("main .trend");
+    const links = await p.locator("nav a").all();
+    assert(links.length > 8);
+    for (const a of links) {
+      await a.click();
+      await p.waitForSelector("main h1");
+      console.log(p.url(), await p.locator("main h1").innerText());
+    }
   }
+  await p.goto("http://localhost:5173/guest.html");
+  for (let t of [
+    "我的",
+    "登录 / 注册",
+    "微信一键登录（演示）",
+    "首页",
+    "洱海畔 · 听风别墅",
+    "查房预订",
+  ])
+    await p.getByText(t, { exact: true }).first().click();
+  await p.locator(".sticky").click();
+  await p.getByText("提交订单").waitFor();
+  assert.deepEqual(errors, []);
+  console.log("guest login, booking preview OK");
+} catch (e) {
+  console.error(errors, (await p.locator("body").innerText()).slice(0, 320));
+  throw e;
+} finally {
+  await b.close();
 }
-await b.close();

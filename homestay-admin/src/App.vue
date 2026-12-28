@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { role, admin, me, menus, useDB } from "./store";
+import { api, role, admin, me, menus, useDB } from "./store";
 import {
   Menu,
   ChevronRight,
@@ -25,18 +25,46 @@ const route = useRoute(),
   current = computed(() => menus.value.find((x) => x.path === route.path)),
   collapsed = ref(innerWidth < 1050),
   account = ref("admin"),
-  password = ref("123456");
+  password = ref("");
 function change(r) {
-  localStorage.role = role.value = r;
-  router.replace(r ? "/dashboard" : "/login");
+  sessionStorage.removeItem("token");
+  role.value = "";
+  s.db = null;
+  account.value = r || "admin";
+  password.value = "";
+  router.replace("/login");
 }
-function login() {
-  if (
-    ["landlord", "admin"].includes(account.value) &&
-    password.value === "123456"
-  )
-    change(account.value);
-  else ElMessage.error("账号或密码错误");
+async function login() {
+  try {
+    const { token, user } = await api.post("/api/auth/login", {
+      username: account.value,
+      password: password.value,
+    });
+    if (user.role === "普通用户")
+      return ElMessage.warning("请使用房东或管理员账号");
+    sessionStorage.token = token;
+    sessionStorage.name = me.value = user.name;
+    sessionStorage.role = role.value =
+      user.role === "管理员" ? "admin" : "landlord";
+    await s.load();
+    router.replace("/dashboard");
+  } catch {}
+}
+const applying = ref(false),
+  hostName = ref(""),
+  demo = ref(false);
+async function applyHost() {
+  try {
+    await api.post("/api/auth/register", {
+      role: "LANDLORD",
+      phone: account.value,
+      name: hostName.value,
+      password: password.value,
+    });
+    ElMessage.success("已提交，等待管理员启用账号");
+    applying.value = false;
+    password.value = "";
+  } catch {}
 }
 function full() {
   document.fullscreenElement
@@ -44,27 +72,42 @@ function full() {
     : document.documentElement.requestFullscreen();
 }
 onMounted(() => {
+  api.get("/api/health").then((h) => (demo.value = h.demo));
   s.load();
   setInterval(s.check, 5000);
 });
 </script>
 <template>
   <div v-if="route.path === '/login'" class="login">
-    <form class="panel" @submit.prevent="login">
+    <form class="panel" @submit.prevent="applying ? applyHost() : login()">
       <h1>栖遇民宿</h1>
-      <h2>登录管理后台</h2>
-      <el-radio-group v-model="account"
+      <h2>{{ applying ? "申请入驻" : "登录管理后台" }}</h2>
+      <el-input v-if="applying" v-model="hostName" placeholder="房东姓名" />
+      <el-radio-group v-if="!applying" v-model="account"
         ><el-radio-button value="admin">管理员</el-radio-button
         ><el-radio-button value="landlord"
           >房东</el-radio-button
         ></el-radio-group
-      ><el-input v-model="account" placeholder="账号" /><el-input
+      ><el-input
+        v-model="account"
+        :placeholder="applying ? '手机号' : '账号'"
+      /><el-input
         v-model="password"
         show-password
         type="password"
         placeholder="密码"
-      /><el-button type="primary" native-type="submit">登录</el-button
-      ><small>演示账号 admin / landlord　密码 123456</small>
+      /><el-button type="primary" native-type="submit">{{
+        applying ? "提交申请" : "登录"
+      }}</el-button
+      ><el-button
+        link
+        @click="
+          applying = !applying;
+          account = '';
+          password = '';
+        "
+        >{{ applying ? "返回登录" : "申请成为房东" }}</el-button
+      ><small v-if="demo">演示账号 admin / landlord　密码 123456</small>
     </form>
   </div>
   <div v-else-if="current" :class="{ collapsed }" class="shell">

@@ -282,13 +282,15 @@ const active = (x) =>
 function night(db, r, date) {
   const c = db.calendar[r.id + "_" + date] || {},
     wk = [0, 6].includes(new Date(date + "T12:00:00").getDay());
-  const used = db.orders.filter(
-    (o) =>
-      o.rid === r.id &&
-      o.start <= date &&
-      date < o.end &&
-      status.slice(0, 3).includes(o.state),
-  ).length;
+  const used = db.occupied
+    ? db.occupied[r.id + "_" + date] || 0
+    : db.orders.filter(
+        (o) =>
+          o.rid === r.id &&
+          o.start <= date &&
+          date < o.end &&
+          status.slice(0, 3).includes(o.state),
+      ).length;
   const promo = db.campaigns.find(
     (x) => active(x) && x.hid === r.hid && (!x.rid || x.rid === r.id),
   );

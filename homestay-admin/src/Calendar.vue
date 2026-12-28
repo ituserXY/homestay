@@ -28,25 +28,24 @@ async function apply() {
     !min.value
   )
     return ElMessage.warning("请检查参数，日期范围须在一年内且不能早于今天");
-  const changes = {};
-  for (let d = range.value[0]; d <= range.value[1]; d = day(1, d)) {
-    const key = rid.value + "_" + d;
-    if (!prices && cell(d).used > value.value)
-      return ElMessage.warning(d + " 库存低于当前锁定量");
-    changes[key] = {
-      ...s.db.calendar[key],
-      ...(prices
-        ? { [type.value]: value.value, min: min.value }
-        : { stock: value.value, stop: stop.value }),
-    };
-  }
   try {
     await ElMessageBox.confirm("确认修改所选日期？");
   } catch {
     return;
   }
-  Object.assign(s.db.calendar, changes);
-  s.save("更新" + (prices ? "价格" : "库存") + range.value.join(" 至 "));
+  await s.save(
+    "room-types/" + rid.value + "/" + (prices ? "price-rules" : "inventory"),
+    {
+      start: range.value[0],
+      end: range.value[1],
+      type: type.value,
+      value: value.value,
+      stock: value.value,
+      min: min.value,
+      stop: stop.value,
+    },
+    prices ? "post" : "put",
+  );
 }
 </script>
 <template>

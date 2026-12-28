@@ -10,3 +10,6 @@ homestay-admin/guest.png
 .env.*
 !.env.example
 /民宿预订系统_完整项目开发实施方案_扩展功能完整版.docx
+.local/
+target/
+uploads/

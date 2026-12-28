@@ -35,27 +35,10 @@ const s = useDB(),
   sparks = [],
   colors = ["#376aff", "#13b99a", "#9663f8", "#ff913d", "#afbbd1", "#ec6681"];
 const group = computed(() =>
-  Array.from({ length: 60 }, (_, i) => {
-    const date = day(i - 59),
-      os = s.orders.filter((o) => o.created.startsWith(date));
-    return {
-      date,
-      os,
-      values: [
-        round(
-          os.reduce(
-            (a, o) =>
-              a +
-              (["已完成", "已确认", "待确认"].includes(o.state) ? o.amount : 0),
-            0,
-          ),
-        ),
-        os.length,
-        new Set(os.map((o) => o.hid)).size,
-        new Set(os.map((o) => o.user)).size,
-      ],
-    };
-  }),
+  s.db.statistics.map((row) => ({
+    ...row,
+    os: s.orders.filter((o) => o.created.startsWith(row.date)),
+  })),
 );
 const data = computed(() => group.value.slice(-range.value));
 const cards = computed(() =>

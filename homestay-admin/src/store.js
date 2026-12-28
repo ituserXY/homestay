@@ -27,9 +27,9 @@ import {
   RefreshCcw,
   Settings2,
 } from "lucide-vue-next";
-export const role = ref(localStorage.role ?? "admin"),
+export const role = ref(sessionStorage.token ? sessionStorage.role : ""),
   admin = computed(() => role.value === "admin"),
-  me = computed(() => (admin.value ? "苏然" : "林远"));
+  me = ref(sessionStorage.name || "");
 export const menus = computed(() => {
   const a = admin.value;
   return [
@@ -73,20 +73,21 @@ export const menus = computed(() => {
     path: key === "dashboard" ? "/dashboard" : "/" + role.value + "/" + key,
   }));
 });
-const api = axios.create({ timeout: 8000 });
+export const api = axios.create({ timeout: 8000 });
 api.interceptors.request.use((c) => {
   if (sessionStorage.token)
     c.headers.Authorization = "Bearer " + sessionStorage.token;
   return c;
 });
 api.interceptors.response.use(
-  (r) => r.data,
+  (r) => r.data.data,
   (e) => {
-    ElMessage.error(
-      e.response?.status === 409
-        ? "数据已变化，请重新操作"
-        : "连接失败，请检查本地服务",
-    );
+    if (e.response?.status === 401) {
+      sessionStorage.removeItem("token");
+      role.value = "";
+      location.hash = "/login";
+    }
+    ElMessage.error(e.response?.data?.message || "连接失败，请检查后端服务");
     throw e;
   },
 );
@@ -94,30 +95,30 @@ export const useDB = defineStore("data", () => {
   const db = ref(),
     busy = ref(false);
   async function load() {
-    if (!busy.value) db.value = await api.get("/demo");
+    if (!role.value) return;
+    const token = sessionStorage.token;
+    const data = await api.get("/api/state");
+    if (sessionStorage.token === token) db.value = data;
   }
-  async function save(action) {
-    if (busy.value) return;
+  async function save(path, data, method = "post") {
+    if (busy.value) return false;
     busy.value = true;
-    db.value.logs.unshift({
-      id: uid(),
-      created: now(),
-      name: me.value,
-      action,
-      role: admin.value ? "管理员" : "房东",
-    });
     try {
-      db.value = await api.post("/demo", db.value);
+      await api.request({
+        url: path.startsWith("/") ? path : "/api/" + role.value + "/" + path,
+        data,
+        method,
+      });
+      await load();
       ElMessage.success("操作成功");
+      return true;
     } catch {
-      db.value = await api.get("/demo");
+      return false;
     } finally {
       busy.value = false;
     }
   }
-  const houses = computed(() =>
-    db.value.homestays.filter((h) => admin.value || h.owner === me.value),
-  );
+  const houses = computed(() => db.value.homestays);
   const orders = computed(() =>
     db.value.orders.filter((o) => houses.value.some((h) => h.id === o.hid)),
   );
@@ -130,9 +131,9 @@ export const useDB = defineStore("data", () => {
     orders,
     check: async () => {
       if (
+        role.value &&
         !busy.value &&
-        db.value &&
-        (await api.get("/demo/version")) !== db.value.version
+        (!db.value || (await api.get("/api/version")) !== db.value.version)
       )
         await load();
     },

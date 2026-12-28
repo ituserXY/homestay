@@ -3,7 +3,7 @@ import { ref, computed } from "vue";
 import { useRoute } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Search, Plus, RotateCcw } from "lucide-vue-next";
-import { useDB, admin, me } from "./store";
+import { api, useDB, admin, me } from "./store";
 import { columns, labels, forms, ranges } from "./schema";
 import {
   now,
@@ -102,20 +102,17 @@ function edit(r = {}, type = k) {
   form.value = JSON.parse(JSON.stringify(r));
   mode.value = type;
 }
-function upload(e, extra = false) {
+async function upload(e, extra = false) {
   const file = e.target.files[0];
   if (!file) return;
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 512000)
-    return ElMessage.warning("请使用 500 KB 以内的 JPG、PNG 或 WebP");
-  const reader = new FileReader();
-  reader.onload = () => {
-    if (extra) (form.value.extra ||= []).push(reader.result);
-    else form.value.image = reader.result;
-  };
-  reader.readAsDataURL(file);
+  const formData = new FormData();
+  formData.append("file", file);
+  const { url } = await api.post("/api/files/images", formData);
+  if (extra) (form.value.extra ||= []).push(url);
+  else form.value.image = url;
 }
 const warn = (m) => ElMessage.warning(m);
-function save() {
+async function save() {
   const f = form.value,
     d = s.db,
     t = mode.value;
@@ -132,37 +129,8 @@ function save() {
   if (f.kind === "折扣" && f.value > 99) return warn("折后百分比应为 1 到 99");
   if (t === "points" && (!f.delta || balance(d, f.user) + f.delta < 0))
     return warn("请检查调整数量和账户余额");
-  if (t === "rules") d.rules = f;
-  else {
-    if (t === "homestays") {
-      f.owner = me.value;
-      f.state = "待审核";
-    }
-    if (t === "categories") {
-      if (d.categories.some((c) => c.name === f.name && c.id !== f.id))
-        return warn("分类已存在");
-      const old = d.categories.find((c) => c.id === f.id);
-      if (old)
-        for (const h of [...d.homestays, ...d.coupons])
-          if (h.category === old.name) h.category = f.name;
-    }
-    if (f.id)
-      Object.assign(
-        d[t].find((r) => r.id === f.id),
-        f,
-      );
-    else
-      d[t].unshift({
-        id: Number(String(Date.now()).slice(-10)),
-        created: now(),
-        ...(t === "points"
-          ? {}
-          : { state: t === "campaigns" ? "下线" : "启用" }),
-        ...f,
-      });
-  }
-  mode.value = "";
-  s.save(title + " · 保存 " + (f.name || f.reason || "规则"));
+  if (await s.save(t + (f.id ? "/" + f.id : ""), f, f.id ? "put" : "post"))
+    mode.value = "";
 }
 function actions(r) {
   if (k === "homestays")
@@ -225,83 +193,16 @@ async function action(a, row) {
     r = d[k].find((x) => x.id === row.id);
   if (version !== d.version || !actions(r).includes(a))
     return warn("数据已更新，请重试");
-  if (note)
-    Object.assign(r, { opinion: note, reviewed: now(), reviewer: me.value });
-  if (k === "orders") {
-    if (a === "拒绝") {
-      d.refunds.unshift({
-        id: uid(),
-        oid: r.id,
-        amount: r.amount,
-        reason: note,
-        created: now(),
-        state: "已退款",
-      });
-    }
-    transition(d, r, { 确认: "已确认", 完成: "已完成", 拒绝: "已退款" }[a]);
-  } else if (k === "refunds") {
-    let o = d.orders.find((x) => x.id === r.oid);
-    o.refund = r.state = a === "同意退款" ? "已退款" : "已拒绝";
-    if (a === "同意退款") transition(d, o, "已退款");
-    else notify(d, o, "退款被拒绝 " + note);
-  } else if (a === "分配") r.agent = note;
-  else if (a === "已读") r.seen = true;
-  else if (["同步", "导入"].includes(a)) {
-    const room = d.rooms.find((x) => x.id === r.rid),
-      n = night(d, room, day(1));
-    if (a === "导入") {
-      let id = "EXT-" + r.external + "-" + note;
-      if (d.orders.some((x) => x.id === id)) return warn("该订单已导入");
-      if (!n.left || n.min > 1 || room.state !== "启用")
-        return warn("房型不可订");
-      d.orders.unshift({
-        id,
-        name: "渠道住客",
-        user: 0,
-        source: r.name,
-        created: now(),
-        start: day(1),
-        end: day(2),
-        hid: r.hid,
-        rid: r.rid,
-        amount: n.price,
-        state: "已确认",
-        lines: [n],
-      });
-    }
-    d.sync.unshift({
-      id: uid(),
-      name: r.name,
-      created: now(),
-      state: "成功",
-      external: r.external,
-      action:
-        a === "同步"
-          ? "明日库存 " + n.left + " 间，¥" + n.price
-          : "导入 " + note,
-    });
-  } else
-    r.state =
-      {
-        通过: "已通过",
-        驳回: "已驳回",
-        下架: "已下架",
-        上架: "已上架",
-        提交审核: "待审核",
-        重试: "已发送",
-        关闭: "已关闭",
-      }[a] || a;
-  s.save(title + " · " + a + " " + r.id + " " + note);
+  await s.save(k + "/" + r.id + "/action", { action: a, reason: note });
 }
-function send() {
-  if (!reply.value.trim()) return;
-  item.value.history.push({
-    role: me.value,
-    text: reply.value,
-    created: now(),
-  });
-  reply.value = "";
-  s.save("客服回复");
+async function send() {
+  if (
+    reply.value.trim() &&
+    (await s.save("/api/support/conversations/" + item.value.id + "/messages", {
+      text: reply.value,
+    }))
+  )
+    reply.value = "";
 }
 </script>
 <template>
@@ -476,8 +377,11 @@ function send() {
         v-for="f in Object.keys(item).filter((x) => labels[x] || x === 'id')"
         class="info"
       >
-        <small>{{ label(f) }}</small
-        ><img v-if="f === 'image'" :src="item.image" width="170" />
+        <small>{{ label(f) }}</small><img
+          v-if="f === 'image'"
+          :src="item.image"
+          width="170"
+        />
         <div v-else-if="f === 'extra'">
           <img v-for="src in item.extra" :src="src" width="120" />
         </div>

@@ -83,7 +83,7 @@ function quote(d, user, r, p) {
     issue,
     total,
     credit: round(points / d.rules.ratio),
-    amount: round(rest - points / d.rules.ratio),
+    amount: round(rest - round(points / d.rules.ratio)),
   };
 }
 function collect(d, user, cid) {
@@ -194,7 +194,7 @@ module.exports = {
       onLoad({ id } = {}) {
         this.id = id;
         this.key = key;
-        if (key === "login") this.setData({wechatDemo: !app.wechatLoginUrl});
+
         if (key === "list") this.setData(app.filter || {});
         if (key === "booking") this.setData(app.dates || {});
       },
@@ -241,7 +241,13 @@ module.exports = {
         const house = (i) => d.homestays.find((h) => h.id === i),
           room = (i) => d.rooms.find((r) => r.id === i),
           fav = (i) => d.favorites.some((f) => f.user === user && f.hid === i);
-        const patch = { u: u || null, offline: !app.online, ready: true };
+        const patch = {
+          demo: d.demo,
+          wechatDemo: !d.wechat,
+          u: u || null,
+          offline: !app.online,
+          ready: true,
+        };
         if (
           [
             "home",
@@ -390,9 +396,9 @@ module.exports = {
             )
             .map((o) => ({
               ...o,
-              h: house(o.hid),
-              r: room(o.rid),
-              reviewed: d.reviews.some((v) => v.oid === o.id),
+              h: house(o.hid) || o.homeInfo,
+              r: room(o.rid) || o.roomInfo,
+              reviewed: o.reviewed || d.reviews.some((v) => v.oid === o.id),
             }));
           Object.assign(patch, {
             orders: list.slice(0, p.limit),
@@ -430,13 +436,11 @@ module.exports = {
                       c.state === "未使用" && !active(t) ? "已失效" : c.state,
                   };
                 })
-            : d.coupons
-                .filter(active)
-                .map((t) => ({
-                  ...t,
-                  scope: house(t.hid)?.name,
-                  left: t.total - d.claims.filter((c) => c.cid === t.id).length,
-                }));
+            : d.coupons.filter(active).map((t) => ({
+                ...t,
+                scope: house(t.hid)?.name,
+                left: t.total - t.claimed,
+              }));
         }
         if (["chat", "chats"].includes(key)) {
           patch.chats = d.chats.filter((c) => c.user === user);
@@ -510,19 +514,19 @@ module.exports = {
         app.dates = { start, end, guests };
         go("booking", this.id);
       },
-      sms() {
-        if (!/^1\d{10}$/.test(this.data.phone))
-          return toast("请输入正确手机号");
-        this.smsCode = {
-          phone: this.data.phone,
-          value: String(Math.floor(100000 + Math.random() * 900000)),
-          expires: Date.now() + 300000,
-        };
-        wx.showModal({
-          title: "模拟短信",
-          content: "验证码 " + this.smsCode.value + "，5 分钟内有效",
-          showCancel: false,
-        });
+      async sms() {
+        try {
+          const r = await app.request("sms/send-code", {
+            phone: this.data.phone,
+          });
+          wx.showModal({
+            title: "模拟短信",
+            content: "验证码 " + r.demoCode + "，5 分钟内有效",
+            showCancel: false,
+          });
+        } catch (e) {
+          toast(e.message);
+        }
       },
       async act(e) {
         if (this.data.busy || this.loading) return;
@@ -548,184 +552,127 @@ module.exports = {
             ))
           )
             return;
-          const d = JSON.parse(JSON.stringify(app.db)),
-            user = app.user,
-            u = d.users.find((x) => x.id === user),
-            o = d.orders.find((x) => x.id === this.id && x.user === user);
           let after;
-          if (action === "logout") {
-            app.login(0);
-            this.render();
-            return;
-          }
-          if (action === "wechat") {
-            const session = await app.wechatLogin();
-            if (session.token) await app.refresh();
-            const guest = app.db.users.find(x => x.id === session.userId && x.role === "普通用户" && x.state === "启用");
-            if (!guest) throw Error("住客账号不可用，请联系平台");
-            app.login(guest.id, session.token);
-            return getCurrentPages().length > 1 ? wx.navigateBack() : go("mine");
-          }
-          if (action === "login" || action === "demo") {
-            let a =
-              action === "demo"
-                ? d.users[0]
-                : d.users.find(
-                    (x) => x.phone === p.phone && x.role === "普通用户",
-                  );
-            if (action !== "demo") {
-              if (!/^1\d{10}$/.test(p.phone)) throw Error("请输入正确手机号");
-              if (p.mode === "短信登录") {
-                if (
-                  this.smsCode?.value !== p.code ||
-                  this.smsCode.phone !== p.phone ||
-                  this.smsCode.expires < Date.now()
-                )
-                  throw Error("验证码错误或已过期");
-                this.smsCode = null;
-              } else if (p.mode === "注册") {
-                if (a || p.password.length < 6)
-                  throw Error("手机号已注册或密码少于六位");
-                a = {
-                  id: Date.now(),
-                  name: "新住客",
-                  role: "普通用户",
-                  phone: p.phone,
-                  state: "启用",
-                  created: now(),
-                  avatar: "/assets/11.jpg",
-                };
-                d.users.unshift(a);
-                wx.setStorageSync("demoPass" + a.id, p.password);
-                await app.commit(d);
-              } else if (
-                a &&
-                (wx.getStorageSync("demoPass" + a.id) || "123456") !==
-                  p.password
-              )
-                throw Error("账号或密码错误");
+          const post = (path, body = {}) => app.request(path, body);
+          const oid = this.id;
+          switch (action) {
+            case "logout":
+              app.login(0);
+              break;
+            case "wechat":
+            case "login":
+            case "demo": {
+              const session =
+                action === "wechat"
+                  ? await app.wechatLogin()
+                  : action === "demo"
+                    ? await post("auth/login", {
+                        phone: "13800000000",
+                        password: "123456",
+                      })
+                    : await post(
+                        "auth/" +
+                          {
+                            账号登录: "login",
+                            短信登录: "sms-login",
+                            注册: "register",
+                          }[p.mode],
+                        { phone: p.phone, password: p.password, code: p.code },
+                      );
+              if (session.user.role !== "普通用户")
+                throw Error("请使用住客账号");
+              app.login(session.userId, session.token);
+              after = () =>
+                getCurrentPages().length > 1 ? wx.navigateBack() : go("mine");
+              break;
             }
-            if (!a || a.state !== "启用") throw Error("账号不存在或不可用");
-            app.login(a.id);
-            return getCurrentPages().length > 1
-              ? wx.navigateBack()
-              : go("mine");
-          }
-          if (!u || u.state !== "启用") throw Error("账号不可用");
-          if (action === "profile") {
-            if (
-              !p.contact.trim() ||
-              !/^1\d{10}$/.test(p.phone) ||
-              d.users.some((x) => x.id !== user && x.phone === p.phone)
-            )
-              throw Error("请检查昵称和手机号");
-            if (u.phone !== p.phone) {
-              if (
-                !this.smsCode ||
-                this.smsCode.value !== p.code ||
-                this.smsCode.phone !== p.phone ||
-                this.smsCode.expires < Date.now()
-              )
-                throw Error("请验证新手机号");
-              this.smsCode = null;
+            case "profile":
+              await app.request(
+                "profile",
+                { phone: p.phone, name: p.contact, code: p.code },
+                "PUT",
+              );
+              break;
+            case "favorite":
+              await app.request(
+                "favorites/" + id,
+                {},
+                p.h.fav ? "DELETE" : "POST",
+              );
+              break;
+            case "claim":
+              await post("coupons/" + id + "/claim");
+              break;
+            case "book": {
+              if (p.issue) throw Error(p.issue);
+              if (!this.requestId) this.requestId = uid();
+              const query = Object.entries({
+                start: p.start,
+                end: p.end,
+                guests: p.guests,
+                claim: p.chosen.id,
+                use: p.use,
+              })
+                .map(([k, v]) => k + "=" + encodeURIComponent(v))
+                .join("&");
+              const serverQuote = await app.request(
+                "room-types/" + oid + "/quote?" + query,
+              );
+              if (serverQuote.amount !== p.amount) {
+                await app.refresh(true);
+                this.render();
+                throw Error("报价已更新，请核对后再下单");
+              }
+              const o = await post("orders", {
+                rid: +oid,
+                start: p.start,
+                end: p.end,
+                guests: +p.guests,
+                contact: p.contact,
+                phone: p.phone,
+                claim: p.chosen.id,
+                use: p.use,
+                expected: p.amount,
+                requestId: this.requestId,
+              });
+              after = () =>
+                wx.redirectTo({ url: "/" + routes.order + "?id=" + o.id });
+              break;
             }
-            u.name = p.contact;
-            u.phone = p.phone;
-          }
-          if (action === "favorite") {
-            let i = d.favorites.findIndex(
-              (x) => x.user === user && x.hid === +id,
-            );
-            if (i >= 0) d.favorites.splice(i, 1);
-            else d.favorites.push({ user, hid: +id });
-          }
-          if (action === "claim") collect(d, user, id);
-          if (action === "book") {
-            const oid = book(
-              d,
-              user,
-              d.rooms.find((r) => r.id == this.id),
-              p,
-            );
-            after = () =>
-              wx.redirectTo({ url: "/" + routes.order + "?id=" + oid });
-          }
-          if (action === "pay") pay(d, o);
-          if (action === "cancel" && o.state === "待支付")
-            transition(d, o, "已取消");
-          if (action === "refund") {
-            if (
-              !p.reason.trim() ||
-              !["待确认", "已确认"].includes(o.state) ||
-              o.refund === "待审核"
-            )
-              throw Error("请检查退款原因及订单状态");
-            d.refunds.unshift({
-              id: uid(),
-              oid: o.id,
-              amount: o.amount,
-              reason: p.reason,
-              created: now(),
-              state: "待审核",
-            });
-            o.refund = "待审核";
-            notify(d, o, "已申请模拟退款");
-          }
-          if (action === "review") {
-            if (
-              o.state !== "已完成" ||
-              d.reviews.some((x) => x.oid === o.id) ||
-              !p.text.trim()
-            )
-              throw Error("请填写评价或检查订单状态");
-            d.reviews.unshift({
-              id: uid(),
-              oid: o.id,
-              hid: o.hid,
-              name: u.name,
-              score: +p.score,
-              content: p.text,
-              created: now(),
-              state: "公开",
-            });
-            after = () => wx.navigateBack();
-          }
-          if (action === "read")
-            d.messages
-              .filter((m) => m.user === user)
-              .forEach((m) => (m.read = true));
-          if (action === "consult") {
-            const hid = p.o?.hid || p.h?.id,
-              subject = p.o?.id || p.h?.name || "平台客服";
-            let c = d.chats.find(
-              (x) =>
-                x.user === user &&
-                x.subject === subject &&
-                x.state === "进行中",
-            );
-            if (!c) {
-              c = {
-                id: uid(),
-                user,
-                hid,
-                name: u.name,
-                subject,
-                agent: "待分配",
-                state: "进行中",
-                history: [],
-              };
-              d.chats.unshift(c);
+            case "pay":
+              await post("orders/" + oid + "/mock-payment");
+              break;
+            case "cancel":
+              await post("orders/" + oid + "/cancel");
+              break;
+            case "refund":
+              await post("orders/" + oid + "/refund-requests", {
+                reason: p.reason,
+              });
+              break;
+            case "review":
+              await post("reviews", { oid, score: p.score, content: p.text });
+              after = () => wx.navigateBack();
+              break;
+            case "read":
+              await app.request("notifications/all/read", {}, "PUT");
+              break;
+            case "consult": {
+              const c = await post("support/conversations", {
+                oid: p.o?.id,
+                hid: p.h?.id,
+              });
+              after = () => go("chat", c.id);
+              break;
             }
-            after = () => go("chat", c.id);
+            case "send":
+              await post("support/conversations/" + oid + "/messages", {
+                text: p.text,
+              });
+              this.setData({ text: "" });
+              break;
           }
-          if (action === "send") {
-            const c = d.chats.find((x) => x.id == this.id && x.user === user);
-            if (!p.text.trim() || c.state !== "进行中")
-              throw Error("请输入消息或检查会话状态");
-            c.history.push({ role: "用户", text: p.text, created: now() });
-            this.setData({ text: "" });
-          }
-          await app.commit(d);
+          await app.refresh(true);
           this.render();
           if (after) after();
           else toast("操作成功");
@@ -739,4 +686,3 @@ module.exports = {
     });
   },
 };
-
