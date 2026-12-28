@@ -1,0 +1,123 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  background: #e6ebf3;
+}
+#guest {
+  width: min(100vw, 430px);
+  height: min(100dvh, 900px);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: #f6f8fc;
+  color: #192841;
+  font:
+    14px/1.7 "Microsoft YaHei",
+    sans-serif;
+  box-shadow: 0 10px 60px #1735691f;
+  overflow: hidden;
+}
+main {
+  overflow: auto;
+  flex: 1;
+  scrollbar-width: none;
+}
+header {
+  text-align: center;
+  font-size: 16px;
+  font-weight: bold;
+  line-height: 50px;
+}
+header span {
+  position: absolute;
+  left: 20px;
+  font-size: 30px;
+}
+footer {
+  display: flex;
+  justify-content: space-around;
+  background: white;
+  color: #758198;
+  padding: 9px 0;
+  font-size: 12px;
+}
+footer img {
+  display: block;
+  width: 22px;
+  margin: auto;
+}
+button,
+input,
+textarea {
+  border: 0;
+  font: inherit;
+  width: 100%;
+}
+button.link,
+button.mini {
+  width: auto;
+}
+img {
+  object-fit: cover;
+}
+swiper-item {
+  display: block;
+  position: relative;
+}
+label {
+  position: relative;
+}
+label input,
+label select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+}
+.tabs {
+  overflow: auto;
+  scrollbar-width: none;
+}
+button,
+[data-to],
+.btn,
+.box,
+.tile,
+.link,
+.mini,
+.tab,
+.day,
+.promo,
+.stars,
+header span,
+footer div,
+swiper-item {
+  cursor: pointer;
+}
+aside {
+  position: absolute;
+  top: 45%;
+  background: #15223ce6;
+  border-radius: 10px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  padding: 14px;
+  z-index: 2000;
+  text-align: center;
+}
+@media (min-width: 500px) and (min-height: 930px) {
+  #guest {
+    border-radius: 28px;
+  }
+}

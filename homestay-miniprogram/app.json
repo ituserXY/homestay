@@ -1,0 +1,68 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/search/search",
+    "pages/homestay/list",
+    "pages/homestay/detail",
+    "pages/map/map",
+    "pages/room/calendar",
+    "pages/booking/booking",
+    "pages/favorite/list",
+    "pages/order/list",
+    "pages/order/detail",
+    "pages/review/create",
+    "pages/refund/apply",
+    "pages/user/index",
+    "pages/user/profile",
+    "pages/login/login",
+    "pages/coupon/index",
+    "pages/point/index",
+    "pages/activity/detail",
+    "pages/message/index",
+    "pages/chat/list",
+    "pages/chat/detail"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#f6f8fc",
+    "backgroundColor": "#f6f8fc",
+    "enablePullDownRefresh": true
+  },
+  "tabBar": {
+    "color": "#758198",
+    "selectedColor": "#336aff",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页",
+        "iconPath": "assets/home.png",
+        "selectedIconPath": "assets/homeOn.png"
+      },
+      {
+        "pagePath": "pages/favorite/list",
+        "text": "收藏",
+        "iconPath": "assets/favorites.png",
+        "selectedIconPath": "assets/favoritesOn.png"
+      },
+      {
+        "pagePath": "pages/order/list",
+        "text": "订单",
+        "iconPath": "assets/orders.png",
+        "selectedIconPath": "assets/ordersOn.png"
+      },
+      {
+        "pagePath": "pages/user/index",
+        "text": "我的",
+        "iconPath": "assets/mine.png",
+        "selectedIconPath": "assets/mineOn.png"
+      }
+    ]
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于地图找房和显示周边民宿"
+    }
+  },
+  "requiredPrivateInfos": [
+    "getLocation"
+  ]
+}

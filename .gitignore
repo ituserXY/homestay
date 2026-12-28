@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.demo.json
+project.private.config.json
+.DS_Store
+homestay-admin/view.png
+homestay-admin/guest.png
+.env
+.env.*
+!.env.example
+/民宿预订系统_完整项目开发实施方案_扩展功能完整版.docx
